@@ -9,6 +9,45 @@ use spider::tokio::task::JoinHandle;
 use spider::utils::shutdown;
 use std::time::Duration;
 
+/// Parse a proxy string from various formats into standard URL format
+/// Supports:
+/// - "host:port:user:pass" -> "protocol://user:pass@host:port"
+/// - "host:port" -> "protocol://host:port"
+/// - "protocol://user:pass@host:port" -> unchanged
+fn parse_proxy_string(proxy: &str, default_protocol: &str) -> String {
+  // If it already contains a protocol, return as is
+  if proxy.starts_with("http://")
+    || proxy.starts_with("https://")
+    || proxy.starts_with("socks5://")
+    || proxy.starts_with("socks4://")
+  {
+    return proxy.to_string();
+  }
+
+  // Split by colons to detect format
+  let parts: Vec<&str> = proxy.split(':').collect();
+
+  match parts.len() {
+    // host:port:user:pass format
+    4 => {
+      let host = parts[0];
+      let port = parts[1];
+      let username = parts[2];
+      let password = parts[3];
+      format!(
+        "{}://{}:{}@{}:{}",
+        default_protocol, username, password, host, port
+      )
+    }
+    // host:port format (no auth)
+    2 => {
+      format!("{}://{}", default_protocol, proxy)
+    }
+    // Unknown format, return as is
+    _ => proxy.to_string(),
+  }
+}
+
 /// A website holding the inner spider::website::Website from Rust fit for python.
 #[pyclass]
 pub struct Website {
@@ -487,6 +526,111 @@ impl Website {
             } else {
               slf.inner.scrape_raw().await;
             }
+            Ok::<(), ()>(())
+          });
+        }
+      }
+    }
+  }
+
+  /// scrape a website using smart mode - extracts clean content using AI.
+  #[pyo3(signature = (on_page_event=None, background=None))]
+  pub fn scrape_smart(
+    mut slf: PyRefMut<'_, Self>,
+    on_page_event: Option<PyObject>,
+    background: Option<bool>,
+  ) {
+    let background = background.is_some() && background.unwrap_or_default();
+    let raw_content = slf.raw_content;
+
+    if background {
+      slf.running_in_background = background;
+    }
+
+    match on_page_event {
+      Some(callback) => {
+        if background {
+          let mut website = slf.inner.clone();
+          let mut rx2 = website
+            .subscribe(*BUFFER / 2)
+            .expect("sync feature should be enabled");
+          let rt = pyo3_async_runtimes::tokio::get_runtime();
+
+          let handle = rt.spawn(async move {
+            while let Ok(res) = rx2.recv().await {
+              let page = new_page(&res, raw_content);
+              Python::with_gil(|py| {
+                let _ = callback.call(py, (page,), None);
+              });
+            }
+          });
+
+          let crawl_id = match slf.crawl_handles.last() {
+            Some(handle) => handle.0 + 1,
+            _ => 0,
+          };
+
+          let crawl_handle = rt.spawn(async move {
+            website.scrape_smart().await;
+          });
+
+          let id = match slf.subscription_handles.last() {
+            Some(handle) => handle.0 + 1,
+            _ => 0,
+          };
+
+          slf.crawl_handles.insert(crawl_id, crawl_handle);
+          slf.subscription_handles.insert(id, handle);
+        } else {
+          let mut rx2 = slf
+            .inner
+            .subscribe(*BUFFER / 2)
+            .expect("sync feature should be enabled");
+
+          let py: Python<'_> = slf.py();
+          let rt = pyo3_async_runtimes::tokio::get_runtime();
+
+          let f1 = async {
+            while let Ok(res) = rx2.recv().await {
+              let page = new_page(&res, raw_content);
+              let _ = callback.call(py, (page,), None);
+            }
+          };
+
+          let f2 = async {
+            slf.inner.scrape_smart().await;
+          };
+
+          rt.block_on(async move {
+            select! {
+              _ = f1 => {
+                  // println!("Sync receiver droped");
+              }
+              _ = f2 => {
+                  // println!("operation completed");
+              }
+            }
+          });
+        }
+      }
+      _ => {
+        if background {
+          let mut website = slf.inner.clone();
+          let rt = pyo3_async_runtimes::tokio::get_runtime();
+
+          let crawl_id = match slf.crawl_handles.last() {
+            Some(handle) => handle.0 + 1,
+            _ => 0,
+          };
+
+          let crawl_handle = rt.spawn(async move {
+            website.scrape_smart().await;
+          });
+
+          slf.crawl_handles.insert(crawl_id, crawl_handle);
+        } else {
+          let _ = pyo3_async_runtimes::tokio::get_runtime().block_on(async move {
+            slf.inner.scrape_smart().await;
             Ok::<(), ()>(())
           });
         }
@@ -989,12 +1133,26 @@ impl Website {
   }
 
   /// Use proxies for request.
-  #[pyo3(signature = (proxies=None))]
+  /// Supports multiple formats:
+  /// - Standard URL format: "http://user:pass@host:port" or "socks5://user:pass@host:port"
+  /// - Colon-separated format: "host:port:user:pass" (defaults to HTTP)
+  /// - Simple format: "host:port" (no authentication)
+  #[pyo3(signature = (proxies=None, protocol=None))]
   pub fn with_proxies(
     mut slf: PyRefMut<'_, Self>,
     proxies: Option<Vec<String>>,
+    protocol: Option<String>,
   ) -> PyRefMut<'_, Self> {
-    slf.inner.configuration.with_proxies(proxies);
+    let default_protocol = protocol.unwrap_or_else(|| "http".to_string());
+
+    let parsed_proxies = proxies.map(|proxy_list| {
+      proxy_list
+        .into_iter()
+        .map(|proxy| parse_proxy_string(&proxy, &default_protocol))
+        .collect()
+    });
+
+    slf.inner.configuration.with_proxies(parsed_proxies);
     slf
   }
 

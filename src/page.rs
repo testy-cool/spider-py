@@ -67,15 +67,13 @@ impl Page {
   pub fn fetch(mut slf: PyRefMut<'_, Self>) -> PyRefMut<'_, Self> {
     use spider::{
       lazy_static::lazy_static, reqwest::Client, reqwest_middleware::ClientWithMiddleware,
-      ClientBuilder,
+      reqwest_middleware::ClientBuilder,
     };
     lazy_static! {
       /// top level single page client to re-use.
       pub static ref PAGE_CLIENT: ClientWithMiddleware = {
         let reqwest_client = Client::builder().build().unwrap_or_default();
-        let client = ClientBuilder::new(reqwest_client).build();
-
-        client
+        ClientBuilder::new(reqwest_client).build()
       };
     }
     let s = pyo3_async_runtimes::tokio::get_runtime()

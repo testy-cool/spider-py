@@ -20,6 +20,43 @@ async def main():
 asyncio.run(main())
 ```
 
+## Features
+
+### Proxy Authentication
+
+Spider-py supports authenticated proxies in multiple formats for seamless proxy integration:
+
+```python
+# Compact format: host:port:user:pass
+website = Website("https://example.com").with_proxies([
+    "proxy.example.com:8080:username:password"
+])
+
+# Standard URL format
+website = Website("https://example.com").with_proxies([
+    "http://username:password@proxy.example.com:8080"
+])
+
+# SOCKS5 proxies
+website = Website("https://example.com").with_proxies([
+    "proxy.example.com:1080:username:password"
+], protocol="socks5")
+```
+
+### Smart Scraping
+
+Extract clean, AI-powered content from web pages automatically:
+
+```python
+# Smart scrape removes ads, navigation, and clutter
+website = Website("https://example.com")
+website.scrape_smart()
+
+pages = website.get_pages()
+for page in pages:
+    print(page.content)  # Clean, readable content
+```
+
 View the [examples](./examples/) to learn more.
 
 ## Development

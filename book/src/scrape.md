@@ -33,3 +33,73 @@ async def main():
 
 asyncio.run(main())
 ```
+
+## Smart Scrape
+
+Smart scrape uses AI to extract clean, structured content from web pages, automatically removing ads, navigation, and other non-essential elements.
+
+```py
+import asyncio
+from spider_rs import Website
+
+async def main():
+    website = Website("https://choosealicense.com")
+    website.scrape_smart()
+
+    # Get pages with clean, AI-extracted content
+    pages = website.get_pages()
+    for page in pages:
+        print(f"URL: {page.url}")
+        print(f"Clean content: {page.content}")
+
+asyncio.run(main())
+```
+
+### Smart Scrape with Callback
+
+Stream pages as they're scraped:
+
+```py
+import asyncio
+from spider_rs import Website
+
+async def main():
+    def on_page(page):
+        print(f"Scraped: {page.url}")
+        print(f"Content: {page.content[:200]}...")
+
+    website = Website("https://choosealicense.com")
+    website.scrape_smart(on_page_event=on_page)
+
+asyncio.run(main())
+```
+
+### Background Smart Scrape
+
+Run smart scrape in the background:
+
+```py
+import asyncio
+from spider_rs import Website
+
+async def main():
+    def on_page(page):
+        print(f"Scraped: {page.url}")
+
+    website = Website("https://choosealicense.com")
+    website.scrape_smart(on_page_event=on_page, background=True)
+
+    # Do other work while scraping continues...
+    await asyncio.sleep(5)
+
+    print(f"Scraped {len(website.get_pages())} pages")
+
+asyncio.run(main())
+```
+
+Smart scrape benefits:
+- AI-powered content extraction
+- Removes ads, navigation, and clutter
+- Returns clean, readable content
+- Works with all Website configuration options (proxies, headers, etc.)
+- Supports streaming callbacks and background execution

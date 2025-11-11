@@ -166,17 +166,46 @@ asyncio.run(main())
 
 ### Proxy
 
-Use a proxy to crawl a website.
+Use a proxy to crawl a website. Supports authenticated proxies in multiple formats.
 
 ```py
 import asyncio
 from spider_rs import Website
 
 async def main():
+    # Simple proxy without authentication
     website = Website("https://choosealicense.com").with_proxies(["https://www.myproxy.com"])
+
+    # Proxy with authentication - colon-separated format (host:port:user:pass)
+    website = Website("https://choosealicense.com").with_proxies([
+        "proxy.example.com:8080:username:password"
+    ])
+
+    # Proxy with authentication - standard URL format
+    website = Website("https://choosealicense.com").with_proxies([
+        "http://username:password@proxy.example.com:8080"
+    ])
+
+    # SOCKS5 proxy with authentication
+    website = Website("https://choosealicense.com").with_proxies([
+        "proxy.example.com:1080:username:password"
+    ], protocol="socks5")
+
+    # Multiple proxies (for rotation)
+    website = Website("https://choosealicense.com").with_proxies([
+        "proxy1.example.com:8080:user1:pass1",
+        "proxy2.example.com:8080:user2:pass2"
+    ])
 
 asyncio.run(main())
 ```
+
+The `with_proxies` method accepts:
+- **proxies**: List of proxy URLs in various formats
+  - `"host:port:user:pass"` - Compact format with authentication
+  - `"protocol://user:pass@host:port"` - Standard URL format
+  - `"host:port"` - Simple format without authentication
+- **protocol** (optional): Default protocol to use (`"http"`, `"https"`, `"socks5"`) when not specified in the proxy string. Defaults to `"http"`.
 
 ### Depth Limit
 
